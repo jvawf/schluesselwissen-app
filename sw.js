@@ -1,5 +1,5 @@
 // Schlüsselwissen – einfacher Offline-Cache (Network first, Fallback Cache)
-const CACHE = 'schluesselwissen-v4';
+const CACHE = 'schluesselwissen-v5';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest'])).then(() => self.skipWaiting()));
 });
@@ -17,4 +17,29 @@ self.addEventListener('fetch', (e) => {
       return r;
     }).catch(() => caches.match(e.request))
   );
+});
+
+// Push-Benachrichtigungen: Titel und kurzer Text vom Server, beim Antippen öffnet sich die App am passenden Ort
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) { d = { text: e.data ? e.data.text() : '' }; }
+  const titel = d.titel || 'Schlüsselwissen';
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(titel, {
+      body: d.text || '', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
+      tag: d.ziel || 'postfach', renotify: true, data: { ziel: d.ziel || 'postfach' },
+    }),
+    self.navigator && self.navigator.setAppBadge ? self.navigator.setAppBadge().catch(() => {}) : Promise.resolve(),
+  ]));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const ziel = (e.notification.data && e.notification.data.ziel) || 'postfach';
+  const url = new URL(`./#${ziel}`, self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((fenster) => {
+    for (const f of fenster) {
+      if (f.url.startsWith(self.registration.scope)) { f.postMessage({ art: 'oeffnen', ziel }); return f.focus(); }
+    }
+    return self.clients.openWindow(url);
+  }));
 });
